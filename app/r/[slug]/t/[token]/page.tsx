@@ -9,26 +9,20 @@ async function Menu({ params }: { params: Params }) {
   const { slug, token } = await params
   const db = supabaseAdmin()
 
-  const { data: restaurant, error: rErr } = await db
+  const { data: restaurant } = await db
     .from('restaurants')
-    .select('id, name')
+    .select('id, name, tax_percent')
     .eq('slug', slug)
     .single()
-  if (!restaurant) {
-    console.log('RESTAURANT LOOKUP FAILED:', { slug, rErr })
-    notFound()
-  }
+  if (!restaurant) notFound()
 
-  const { data: table, error: tErr } = await db
+  const { data: table } = await db
     .from('tables')
     .select('table_number')
     .eq('restaurant_id', restaurant.id)
     .eq('qr_token', token)
     .single()
-  if (!table) {
-    console.log('TABLE LOOKUP FAILED:', { token, tErr })
-    notFound()
-  }
+  if (!table) notFound()
 
   const { data: items } = await db
     .from('menu_items')
@@ -39,8 +33,11 @@ async function Menu({ params }: { params: Params }) {
 
   return (
     <MenuClient
+      slug={slug}
+      token={token}
       restaurant={restaurant.name}
       table={table.table_number}
+      taxPercent={Number(restaurant.tax_percent)}
       items={items ?? []}
     />
   )
