@@ -2,6 +2,7 @@
 
 import { getStaff } from '@/lib/auth'
 import { supabaseAdmin } from '@/lib/supabase-server'
+import { refundPayment } from '@/lib/razorpay'
 
 type Result = { error?: string }
 
@@ -38,6 +39,21 @@ export async function readyOrder(id: number): Promise<Result> {
 }
 
 export async function rejectOrder(id: number): Promise<Result> {
-  // Refunds are added together with Razorpay
+  const s = await guard()
+  if (!s) return { error: 'You are not allowed to do that.' }
+
+  const db = supabaseAdmin()
+  const { data: o } = await db
+    .from('orders')
+    .select('status, payment_method, razorpay_payment_id, total')
+    .eq('id', id)
+    .eq('restaurant_id', s.restaurantId)
+    .maybeSingle()
+  if (!o || o.status !== 'paid') return { error: 'This order was already updated.' }
+
+  if (o.payment_method === 'online' && o.razorpay_payment_id) {
+    const ok = await refundPayment(o.razorpay_payment_id, o.total)
+    if (!ok) return { error: 'The refund failed, so the order was not rejected. Please try again.' }
+  }
   return move(id, 'paid', { status: 'rejected' })
 }

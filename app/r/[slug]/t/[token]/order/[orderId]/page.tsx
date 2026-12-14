@@ -12,46 +12,58 @@ async function Status({ params }: { params: Params }) {
   const { slug, token, orderId } = await params
   const db = supabaseAdmin()
 
-  const { data: restaurant } = await db
+  const { data: restaurant, error: rErr } = await db
     .from('restaurants')
     .select('id')
     .eq('slug', slug)
     .single()
-  if (!restaurant) notFound()
+  if (!restaurant) {
+    console.log('STATUS PAGE: restaurant lookup failed', { slug, rErr })
+    notFound()
+  }
 
-  const { data: table } = await db
+  const { data: table, error: tErr } = await db
     .from('tables')
     .select('id, table_number')
     .eq('restaurant_id', restaurant.id)
     .eq('qr_token', token)
     .single()
-  if (!table) notFound()
+  if (!table) {
+    console.log('STATUS PAGE: table lookup failed', { token, tErr })
+    notFound()
+  }
 
-  const { data: order } = await db
+  const { data: order, error: oErr } = await db
     .from('orders')
     .select(
-      'id, status, total, eta_minutes, order_items(name_snapshot, variant_snapshot, quantity, special_instructions)'
+      'id, status, payment_method, total, eta_minutes, order_items(name_snapshot, variant_snapshot, quantity, special_instructions)'
     )
     .eq('public_id', orderId)
     .eq('table_id', table.id)
     .maybeSingle()
-  if (!order) notFound()
+  if (!order) {
+    console.log('STATUS PAGE: order lookup failed', { orderId, tableId: table.id, oErr })
+    notFound()
+  }
 
   const text: Record<string, [string, string]> = {
+    pending_payment:
+      order.payment_method === 'online'
+        ? ['Confirming your payment', 'This takes a few seconds. Please do not pay again.']
+        : [
+            'Pay at the counter',
+            `Show order #${order.id} at the counter and pay ₹${order.total}. The kitchen starts once you have paid.`,
+          ],
     paid: ['Sent to the kitchen', 'Waiting for the kitchen to accept.'],
-        pending_payment: [
-      'Pay at the counter',
-      `Show order #${order.id} at the counter and pay ₹${order.total}. The kitchen starts once you have paid.`,
-    ],
-    cancelled: ['Order cancelled', 'Please ask a waiter if you need help.'],
     accepted: [`Ready in ${order.eta_minutes ?? '?'} min`, 'The kitchen is cooking.'],
     ready: ['Coming to your table', 'Your waiter is bringing it.'],
     served: ['Enjoy', 'Order more any time.'],
     rejected: ['Order declined', 'The kitchen is out of an item. Your refund has started.'],
+    cancelled: ['Order cancelled', 'Please ask a waiter if you need help.'],
   }
   const [headline, sub] = text[order.status] ?? ['Order received', '']
   const step = STEPS.indexOf(order.status)
-  const active = order.status !== 'served' && order.status !== 'rejected'
+  const active = !['served', 'rejected', 'cancelled'].includes(order.status)
 
   return (
     <main className="mx-auto min-h-screen max-w-md p-5 pb-10">

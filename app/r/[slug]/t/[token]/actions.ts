@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase-server'
+import { createRazorpayOrder, verifyPaymentSignature } from '@/lib/razorpay'
 
 const Input = z.object({
   slug: z.string().min(1).max(60),
@@ -20,7 +21,11 @@ const Input = z.object({
     .max(40),
 })
 
-export async function placeOrder(raw: unknown): Promise<{ error: string } | void> {
+type PayInfo = { keyId: string; razorpayOrderId: string; amount: number; publicId: string }
+
+export async function placeOrder(
+  raw: unknown
+): Promise<{ error: string } | { pay: PayInfo } | void> {
   const parsed = Input.safeParse(raw)
   if (!parsed.success) {
     return { error: 'Something is wrong with your order. Please try again.' }
@@ -98,14 +103,68 @@ export async function placeOrder(raw: unknown): Promise<{ error: string } | void
     return { error: 'Could not place your order. Please try again.' }
   }
 
-  // TEMP until Razorpay: online orders are marked paid right away.
-  // Counter orders stay pending_payment until the cashier confirms.
   if (method === 'online') {
-    await db
-      .from('orders')
-      .update({ status: 'paid', paid_at: new Date().toISOString() })
-      .eq('id', order.id)
+    try {
+      const rp = await createRazorpayOrder(subtotal + tax, `order_${order.id}`)
+      await db.from('orders').update({ razorpay_order_id: rp.id }).eq('id', order.id)
+      return {
+        pay: {
+          keyId: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID!,
+          razorpayOrderId: rp.id,
+          amount: rp.amount,
+          publicId: order.public_id as string,
+        },
+      }
+    } catch (e) {
+      console.error('RAZORPAY ORDER FAILED:', e)
+      await db.from('orders').update({ status: 'cancelled' }).eq('id', order.id)
+      return {
+        error: 'Online payment is not available right now. Please try again or pay at the counter.',
+      }
+    }
   }
 
+  // Counter orders stay pending_payment until the cashier confirms
   redirect(`/r/${slug}/t/${token}/order/${order.public_id}`)
+}
+
+const Confirm = z.object({
+  publicId: z.string().uuid(),
+  razorpay_order_id: z.string().min(1).max(100),
+  razorpay_payment_id: z.string().min(1).max(100),
+  razorpay_signature: z.string().min(1).max(200),
+})
+
+export async function confirmPayment(raw: unknown): Promise<{ error?: string }> {
+  const p = Confirm.safeParse(raw)
+  if (!p.success) return { error: 'Could not confirm your payment.' }
+  const d = p.data
+
+  if (!verifyPaymentSignature(d.razorpay_order_id, d.razorpay_payment_id, d.razorpay_signature)) {
+    return {
+      error: 'We could not verify this payment. If money was deducted, please show this screen to the staff.',
+    }
+  }
+
+  const db = supabaseAdmin()
+  const { data: order } = await db
+    .from('orders')
+    .select('id, status')
+    .eq('public_id', d.publicId)
+    .eq('razorpay_order_id', d.razorpay_order_id)
+    .maybeSingle()
+  if (!order) return { error: 'Order not found.' }
+
+    if (order.status === 'pending_payment') {
+    await db
+      .from('orders')
+      .update({
+        status: 'paid',
+        paid_at: new Date().toISOString(),
+        razorpay_payment_id: d.razorpay_payment_id,
+      })
+      .eq('id', order.id)
+      .eq('status', 'pending_payment')
+  }
+  return {}
 }

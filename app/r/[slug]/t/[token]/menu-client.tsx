@@ -2,12 +2,22 @@
 
 import Link from 'next/link'
 import { useState, useTransition } from 'react'
-import { placeOrder } from './actions'
+import { placeOrder, confirmPayment } from './actions'
+import { useRouter } from 'next/navigation'
+import Script from 'next/script'
+
 
 
 type Variant = { id: string; label: string; price: number }
 type Item = { id: string; name: string; menu_item_variants: Variant[] }
 type Line = { id: string; name: string; label: string; price: number; qty: number; note: string }
+type PayInfo = { keyId: string; razorpayOrderId: string; amount: number; publicId: string }
+type RzpSuccess = {
+  razorpay_order_id: string
+  razorpay_payment_id: string
+  razorpay_signature: string
+}
+type RzpCtor = new (o: object) => { open: () => void }
 
 export default function MenuClient({
   slug,
@@ -28,6 +38,7 @@ export default function MenuClient({
   const [screen, setScreen] = useState<'menu' | 'cart'>('menu')
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
+  const router = useRouter()
 
   const add = (item: Item, v: Variant) =>
     setCart((c) => ({
@@ -61,6 +72,34 @@ export default function MenuClient({
   const subtotal = lines.reduce((a, l) => a + l.qty * l.price, 0)
   const tax = Math.round((subtotal * taxPercent) / 100)
 
+    const openCheckout = (pay: PayInfo) => {
+    const Rzp = (window as unknown as { Razorpay?: RzpCtor }).Razorpay
+    if (!Rzp) {
+      setError('Payment is still loading. Please try again in a moment.')
+      return
+    }
+    new Rzp({
+      key: pay.keyId,
+      amount: pay.amount,
+      currency: 'INR',
+      order_id: pay.razorpayOrderId,
+      name: restaurant,
+      description: `Table ${table}`,
+      theme: { color: '#6C4DFF' },
+      handler: (r: RzpSuccess) => {
+        startTransition(async () => {
+          const c = await confirmPayment({ publicId: pay.publicId, ...r })
+          if (c.error) setError(c.error)
+          else router.push(`/r/${slug}/t/${token}/order/${pay.publicId}`)
+        })
+      },
+      modal: {
+        ondismiss: () =>
+          setError('Payment not completed, so your order was not sent. Tap Pay online to try again.'),
+      },
+    }).open()
+  }
+
   const submit = (method: 'online' | 'counter') => {
     setError('')
     startTransition(async () => {
@@ -70,13 +109,16 @@ export default function MenuClient({
         method,
         lines: lines.map((l) => ({ variantId: l.id, qty: l.qty, note: l.note })),
       })
-      if (res && res.error) setError(res.error)
+      if (!res) return
+      if ('error' in res) setError(res.error)
+      else openCheckout(res.pay)
     })
   }
 
   if (screen === 'cart') {
     return (
       <main className="mx-auto min-h-screen max-w-md p-5 pb-10">
+      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
         <button onClick={() => setScreen('menu')} className="py-1.5 font-bold">
           ‹ Back
         </button>
