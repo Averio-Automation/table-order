@@ -47,6 +47,7 @@ export default function TablesClient({
           <Link href="/kitchen" className={link}>Kitchen</Link>
           <Link href="/counter" className={link}>Counter</Link>
           <Link href="/waiter" className={link}>Waiter</Link>
+          <Link href="/admin/menu" className={link}>Menu</Link>
         </nav>
       </header>
 

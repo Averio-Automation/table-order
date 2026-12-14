@@ -30,6 +30,7 @@ async function Menu({ params }: { params: Params }) {
     .eq('restaurant_id', restaurant.id)
     .eq('is_available', true)
     .order('sort_order')
+    .order('name')
 
   return (
     <MenuClient
