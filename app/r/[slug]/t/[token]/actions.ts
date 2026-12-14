@@ -7,6 +7,7 @@ import { supabaseAdmin } from '@/lib/supabase-server'
 const Input = z.object({
   slug: z.string().min(1).max(60),
   token: z.string().min(1).max(100),
+  method: z.enum(['online', 'counter']),
   lines: z
     .array(
       z.object({
@@ -24,7 +25,7 @@ export async function placeOrder(raw: unknown): Promise<{ error: string } | void
   if (!parsed.success) {
     return { error: 'Something is wrong with your order. Please try again.' }
   }
-  const { slug, token, lines } = parsed.data
+  const { slug, token, lines, method } = parsed.data
   const db = supabaseAdmin()
 
   const { data: restaurant } = await db
@@ -74,13 +75,13 @@ export async function placeOrder(raw: unknown): Promise<{ error: string } | void
 
   const tax = Math.round((subtotal * Number(restaurant.tax_percent)) / 100)
 
-  // TEMP: status is 'paid' until Razorpay is added. Then it becomes 'pending_payment'.
   const { data: order, error } = await db
     .from('orders')
     .insert({
       restaurant_id: restaurant.id,
       table_id: table.id,
-      status: 'paid',
+      status: 'pending_payment',
+      payment_method: method,
       subtotal,
       tax,
       total: subtotal + tax,
@@ -95,6 +96,15 @@ export async function placeOrder(raw: unknown): Promise<{ error: string } | void
   if (itemsError) {
     await db.from('orders').delete().eq('id', order.id)
     return { error: 'Could not place your order. Please try again.' }
+  }
+
+  // TEMP until Razorpay: online orders are marked paid right away.
+  // Counter orders stay pending_payment until the cashier confirms.
+  if (method === 'online') {
+    await db
+      .from('orders')
+      .update({ status: 'paid', paid_at: new Date().toISOString() })
+      .eq('id', order.id)
   }
 
   redirect(`/r/${slug}/t/${token}/order/${order.public_id}`)

@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { supabaseAdmin } from '@/lib/supabase-server'
+import Refresher from './refresher'
 
 type Params = Promise<{ slug: string; token: string; orderId: string }>
 
@@ -38,6 +39,11 @@ async function Status({ params }: { params: Params }) {
 
   const text: Record<string, [string, string]> = {
     paid: ['Sent to the kitchen', 'Waiting for the kitchen to accept.'],
+        pending_payment: [
+      'Pay at the counter',
+      `Show order #${order.id} at the counter and pay ₹${order.total}. The kitchen starts once you have paid.`,
+    ],
+    cancelled: ['Order cancelled', 'Please ask a waiter if you need help.'],
     accepted: [`Ready in ${order.eta_minutes ?? '?'} min`, 'The kitchen is cooking.'],
     ready: ['Coming to your table', 'Your waiter is bringing it.'],
     served: ['Enjoy', 'Order more any time.'],
@@ -49,6 +55,7 @@ async function Status({ params }: { params: Params }) {
 
   return (
     <main className="mx-auto min-h-screen max-w-md p-5 pb-10">
+      <Refresher active={active} />
       <p className="text-[#5E5688]">
         Order #{order.id} · Table {table.table_number}
       </p>

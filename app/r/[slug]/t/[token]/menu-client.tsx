@@ -1,7 +1,9 @@
 'use client'
 
+import Link from 'next/link'
 import { useState, useTransition } from 'react'
 import { placeOrder } from './actions'
+
 
 type Variant = { id: string; label: string; price: number }
 type Item = { id: string; name: string; menu_item_variants: Variant[] }
@@ -59,12 +61,13 @@ export default function MenuClient({
   const subtotal = lines.reduce((a, l) => a + l.qty * l.price, 0)
   const tax = Math.round((subtotal * taxPercent) / 100)
 
-  const submit = () => {
+  const submit = (method: 'online' | 'counter') => {
     setError('')
     startTransition(async () => {
       const res = await placeOrder({
         slug,
         token,
+        method,
         lines: lines.map((l) => ({ variantId: l.id, qty: l.qty, note: l.note })),
       })
       if (res && res.error) setError(res.error)
@@ -141,11 +144,18 @@ export default function MenuClient({
         )}
 
         <button
-          onClick={submit}
+          onClick={() => submit('online')}
           disabled={pending}
           className="mt-5 w-full border-2 border-[#1C1147] bg-[#FF4F5E] p-5 text-left text-2xl font-extrabold shadow-[4px_4px_0_#1C1147] active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-60"
         >
-          {pending ? 'Placing order...' : `Place order · ₹${subtotal + tax}`}
+          {pending ? 'Placing order...' : `Pay online · ₹${subtotal + tax}`}
+        </button>
+        <button
+          onClick={() => submit('counter')}
+          disabled={pending}
+          className="mt-4 w-full border-2 border-[#1C1147] bg-white p-5 text-left text-2xl font-extrabold shadow-[4px_4px_0_#1C1147] active:translate-x-0.5 active:translate-y-0.5 disabled:opacity-60"
+        >
+          Pay at the counter
         </button>
       </main>
     )
@@ -163,8 +173,15 @@ export default function MenuClient({
         </h1>
       </div>
 
-      <h2 className="mb-3 mt-8 text-4xl font-black">Menu</h2>
+      <Link
+        href={`/r/${slug}/t/${token}/call`}
+        className="mr-1.5 mt-5 block border-2 border-[#1C1147] bg-white p-4 text-xl font-extrabold shadow-[4px_4px_0_#1C1147]"
+      >
+        Call waiter
+      </Link>
 
+      <h2 className="mb-3 mt-8 text-4xl font-black">Menu</h2>
+      
       {items.map((item) => (
         <div
           key={item.id}
